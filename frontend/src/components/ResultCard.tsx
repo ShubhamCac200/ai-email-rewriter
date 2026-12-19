@@ -40,6 +40,11 @@ export function ResultCard({
             <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
               Rewritten Email
             </h2>
+            {isLoading && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                Streaming...
+              </span>
+            )}
             {tone && !isLoading && !error && (
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium capitalize text-blue-800 dark:bg-blue-950 dark:text-blue-200">
                 {tone}
@@ -58,7 +63,7 @@ export function ResultCard({
           )}
         </div>
 
-        {isLoading && (
+        {isLoading && !rewrittenEmail && (
           <div className="flex flex-col gap-3 pt-2">
             <div className="h-4 w-1/3 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
             <div className="h-4 w-full animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
@@ -67,7 +72,7 @@ export function ResultCard({
           </div>
         )}
 
-        {!isLoading && error && (
+        {error && (
           <div
             role="alert"
             className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
@@ -77,7 +82,7 @@ export function ResultCard({
           </div>
         )}
 
-        {!isLoading && !error && rewrittenEmail && (
+        {!error && rewrittenEmail && (
           <div className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100">
             {rewrittenEmail}
           </div>

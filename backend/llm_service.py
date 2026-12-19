@@ -1,6 +1,7 @@
 """Prompt construction and OpenAI-compatible LLM integration."""
 
 import logging
+from collections.abc import Iterator
 from openai import OpenAI, OpenAIError
 
 from config import Settings
@@ -57,19 +58,21 @@ def build_messages(email: str, tone: str) -> list[dict[str, str]]:
     ]
 
 
-def rewrite_email_with_llm(email: str, tone: str, settings: Settings) -> str:
-    """Call an OpenAI-compatible Chat Completions API to rewrite an email.
+def stream_rewrite_email_with_llm(
+    email: str, tone: str, settings: Settings
+) -> Iterator[str]:
+    """Stream rewritten email text chunks from an OpenAI-compatible Chat Completions API.
 
     Args:
         email: Validated email draft.
         tone: Normalized target tone.
         settings: Server configuration containing API key, base URL, and model.
 
-    Returns:
-        The rewritten email text.
+    Yields:
+        Incremental text chunks as they arrive from the LLM.
 
     Raises:
-        LLMServiceError: If the API call fails or returns no content.
+        LLMServiceError: If the API call fails or yields no content.
     """
     client = OpenAI(
         api_key=settings.llm_api_key,
@@ -78,24 +81,43 @@ def rewrite_email_with_llm(email: str, tone: str, settings: Settings) -> str:
     )
 
     try:
-        response = client.chat.completions.create(
+        # Non-streaming completion API (commented out in favor of streaming):
+        # response = client.chat.completions.create(
+        #     model=settings.llm_model,
+        #     messages=build_messages(email, tone),
+        #     temperature=0.4,
+        # )
+
+        stream = client.chat.completions.create(
             model=settings.llm_model,
             messages=build_messages(email, tone),
             temperature=0.4,
+            stream=True,
         )
+
+        yielded_any = False
+        for chunk in stream:
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue
+            delta = choices[0].delta
+            if delta and delta.content:
+                yielded_any = True
+                yield delta.content
+
+        if not yielded_any:
+            raise LLMServiceError(
+                "The AI model returned an empty response. Please try again."
+            )
+    except LLMServiceError:
+        raise
     except OpenAIError as exc:
-        logger.error("LLM API error: %s", exc)
+        logger.error("LLM API streaming error: %s", exc)
         raise LLMServiceError(
             "Unable to generate a response right now. Please try again."
         ) from exc
     except Exception as exc:
-        logger.error("Unexpected error calling LLM API: %s", exc)
+        logger.error("Unexpected error streaming from LLM API: %s", exc)
         raise LLMServiceError(
             "Unable to generate a response right now. Please try again."
         ) from exc
-
-    choices = getattr(response, "choices", None) or []
-    if not choices or not choices[0].message or not choices[0].message.content:
-        raise LLMServiceError("The AI model returned an empty response. Please try again.")
-
-    return choices[0].message.content.strip()

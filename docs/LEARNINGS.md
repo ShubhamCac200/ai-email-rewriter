@@ -26,3 +26,12 @@
 - **Dedicated API Client (`src/lib/api.ts`):** Keeping `fetch()` and JSON error parsing inside `rewriteEmail()` keeps UI components clean and focused on rendering.
 - **Controlled Form Inputs:** Storing `email` and `tone` in React state makes it trivial to show a live character counter, disable the submit button when empty or loading, and preserve input if an error occurs.
 - **UI State Machine:** `ResultCard` explicitly handles four states—empty, loading (skeleton), error (alert banner), and success (rewritten text + Copy button)—so the user is never left guessing what the app is doing.
+
+---
+
+## Streaming Update: Server-Sent Events (SSE)
+
+- **End-to-End Streaming:** Every layer must stream without buffering: `stream=True` in the `openai` SDK, `Response(stream_with_context(...), mimetype="text/event-stream")` in Flask, and `response.body.getReader()` + `TextDecoder` in Next.js.
+- **Why SSE (`text/event-stream`) Over Raw Text:** Wrapping chunks in JSON frames (`{"type": "delta" | "done" | "error"}`) lets the frontend cleanly separate email tokens from completion metadata and mid-stream errors.
+- **Validate Before Streaming:** Input validation (`400`) and config checks (`500`) must run *before* returning `Response(...)`, because once streaming starts, HTTP `200` headers are already sent.
+- **Handling Reasoning Models (`delta.content`):** Models like `openai/gpt-oss-20b` emit chunks with `delta.content = None` while reasoning; checking `if delta and delta.content:` ensures only final email text is streamed to the user.

@@ -10,6 +10,11 @@ interface ApiErrorBody {
   details?: string;
 }
 
+type StreamEvent =
+  | { type: "delta"; content: string }
+  | { type: "done"; tone: Tone }
+  | { type: "error"; details?: string };
+
 export class ApiError extends Error {
   status: number;
 
@@ -24,11 +29,12 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:5000";
 
 /**
- * Send an email draft and target tone to the Flask backend for rewriting.
+ * Stream a rewritten email from the Flask SSE endpoint chunk-by-chunk.
  */
-export async function rewriteEmail(
+export async function streamRewriteEmail(
   email: string,
-  tone: Tone
+  tone: Tone,
+  onChunk: (chunk: string) => void
 ): Promise<RewriteResponse> {
   let response: Response;
 
@@ -46,25 +52,70 @@ export async function rewriteEmail(
     );
   }
 
-  let data: (RewriteResponse & ApiErrorBody) | null = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
   if (!response.ok) {
+    let data: ApiErrorBody | null = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
     const message =
       data?.details || data?.error || `Request failed with status ${response.status}.`;
     throw new ApiError(message, response.status);
   }
 
-  if (!data?.rewritten_email) {
+  if (!response.body) {
+    throw new ApiError("Streaming is not supported in this browser.", response.status);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let fullText = "";
+  let finalTone: Tone = tone;
+
+  const processEventBlock = (block: string) => {
+    const dataLine = block
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("data: "));
+    if (!dataLine) return;
+
+    const event = JSON.parse(dataLine.slice(6)) as StreamEvent;
+    if (event.type === "delta") {
+      fullText += event.content;
+      onChunk(event.content);
+    } else if (event.type === "done") {
+      finalTone = event.tone;
+    } else if (event.type === "error") {
+      throw new ApiError(event.details || "AI streaming error.", response.status);
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split(/\r?\n\r?\n/);
+    buffer = events.pop() ?? "";
+
+    for (const block of events) {
+      if (block.trim()) {
+        processEventBlock(block);
+      }
+    }
+  }
+
+  if (buffer.trim()) {
+    processEventBlock(buffer);
+  }
+
+  if (!fullText) {
     throw new ApiError("Server returned an unexpected empty response.", response.status);
   }
 
   return {
-    rewritten_email: data.rewritten_email,
-    tone: data.tone,
+    rewritten_email: fullText.trim(),
+    tone: finalTone,
   };
 }

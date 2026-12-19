@@ -17,11 +17,10 @@
    - `validators.py` checks that `email` is a non-empty string within length limits and `tone` is one of `professional`, `friendly`, or `formal`.
    - If invalid, Flask immediately returns `400 Bad Request` with a clear JSON error (saving an unnecessary AI API call).
 
-4. **Prompt Construction & LLM Call (Flask -> LLM API)**
-   - `llm_service.py` builds a system prompt (instructions for rewriting emails) and a user prompt (the chosen tone + original email).
-   - The `openai` SDK sends an authenticated HTTPS request using `LLM_API_KEY` from `.env`.
+4. **Prompt Construction & Streaming LLM Call (Flask -> LLM API)**
+   - `llm_service.py` (`stream_rewrite_email_with_llm`) builds the system and user prompts and calls `client.chat.completions.create(..., stream=True)`.
+   - As each `ChatCompletionChunk` arrives from the LLM, it yields `delta.content` (ignoring empty/reasoning-only chunks).
 
-5. **Response Handling (LLM API -> Flask -> Frontend)**
-   - The LLM returns the rewritten text.
-   - Flask wraps it in `{ "rewritten_email": "...", "tone": "..." }` with status `200 OK`.
-   - Next.js parses the JSON, stops the loading indicator, and renders the rewritten email with a Copy button.
+5. **SSE Stream Handling (LLM API -> Flask -> Frontend)**
+   - Flask wraps the generator in `Response(stream_with_context(generate()), mimetype="text/event-stream")` and emits `data: {"type": "delta", "content": "..."}\n\n` frames followed by `{"type": "done", "tone": "..."}`.
+   - Next.js (`streamRewriteEmail` in `src/lib/api.ts`) reads `response.body.getReader()` with `TextDecoder`, parses each SSE `data:` frame, and appends chunks to `rewrittenEmail` state in real time.

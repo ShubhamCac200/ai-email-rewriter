@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { EmailForm } from "@/components/EmailForm";
 import { ResultCard } from "@/components/ResultCard";
-import { ApiError, rewriteEmail, type Tone } from "@/lib/api";
+import { ApiError, streamRewriteEmail, type Tone } from "@/lib/api";
 
 export default function HomePage() {
   const [email, setEmail] = useState("");
@@ -16,9 +16,13 @@ export default function HomePage() {
   async function handleRewrite() {
     setIsLoading(true);
     setError(null);
+    setRewrittenEmail("");
+    setResultTone(null);
 
     try {
-      const result = await rewriteEmail(email, tone);
+      const result = await streamRewriteEmail(email, tone, (chunk) => {
+        setRewrittenEmail((prev) => prev + chunk);
+      });
       setRewrittenEmail(result.rewritten_email);
       setResultTone(result.tone);
     } catch (err) {

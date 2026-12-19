@@ -38,12 +38,18 @@ Rewrites an email draft in the requested tone.
   - `email` (`string`, required): Non-empty draft email text (max 5,000 characters).
   - `tone` (`string`, required): One of `"professional"`, `"friendly"`, or `"formal"`.
 
-- **Success Response (`200 OK`):**
-  ```json
-  {
-    "rewritten_email": "Hi,\n\nCould you please send me the report at your earliest convenience?\n\nThank you!",
-    "tone": "professional"
-  }
+- **Success Response (`200 OK`, `text/event-stream`):**
+  Streams Server-Sent Events (SSE) frames as tokens arrive from the LLM:
+  ```text
+  data: {"type": "delta", "content": "Hi"}
+
+  data: {"type": "delta", "content": " [Name],\n\n"}
+
+  data: {"type": "done", "tone": "professional"}
+  ```
+  If an upstream AI error occurs after streaming begins, the stream emits:
+  ```text
+  data: {"type": "error", "details": "Unable to generate a response right now. Please try again."}
   ```
 
 - **Validation Error (`400 Bad Request`):**
